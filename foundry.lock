@@ -1,0 +1,11 @@
+{
+  "contracts/lib/ds-test": {
+    "rev": "e282159d5170298eb2455a6c05280ab5a73a4ef0"
+  },
+  "contracts/lib/eigenlayer-middleware": {
+    "rev": "4d63f27247587607beb67f96fdabec4b2c1321ef"
+  },
+  "contracts/lib/forge-std": {
+    "rev": "f73c73d2018eb6a111f35e4dae7b4f27401e9421"
+  }
+}

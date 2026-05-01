@@ -5,6 +5,9 @@ import "@eigenlayer-middleware/src/libraries/BN254.sol";
 import {IStrategy} from "@eigenlayer/contracts/interfaces/IStrategy.sol";
 
 interface IIncredibleSquaringTaskManager {
+    // TODO(M2/M3/M4): regenerate Go bindings and update operator/aggregator/challenger
+    // clients after this ABI changes from square tasks to ETH/USD oracle tasks.
+
     // EVENTS
     event NewTaskCreated(uint32 indexed taskIndex, Task task);
 
@@ -18,10 +21,13 @@ interface IIncredibleSquaringTaskManager {
 
     // STRUCTS
     struct Task {
-        uint256 numberToBeSquared;
+        // Oracle AVS change: the original template stored numberToBeSquared.
+        // This task now requests the ETH/USD price feed with 8 decimal places.
+        bytes32 pricePair;
+        uint8 priceDecimals;
         uint32 taskCreatedBlock;
         // task submitter decides on the criteria for a task to be completed
-        // note that this does not mean the task was "correctly" answered (i.e. the number was squared correctly)
+        // note that this does not mean the task was "correctly" answered (i.e. the ETH/USD price was within tolerance)
         //      this is for the challenge logic to verify
         // task is completed (and contract will accept its TaskResponse) when each quorumNumbers specified here
         // are signed by at least quorumThresholdPercentage of the operators
@@ -35,8 +41,9 @@ interface IIncredibleSquaringTaskManager {
     struct TaskResponse {
         // Can be obtained by the operator from the event NewTaskCreated.
         uint32 referenceTaskIndex;
-        // This is just the response that the operator has to compute by itself.
-        uint256 numberSquared;
+        // Oracle AVS change: the aggregated ETH/USD price with 8 decimals.
+        // Example: 3000 USD is submitted as 3000 * 1e8.
+        uint256 ethUsdPrice;
     }
 
     // Extra information related to taskResponse, which is filled inside the contract.
@@ -48,9 +55,8 @@ interface IIncredibleSquaringTaskManager {
     }
 
     // FUNCTIONS
-    // NOTE: this function creates new task.
+    // NOTE: this function creates a new ETH/USD price request task.
     function createNewTask(
-        uint256 numberToBeSquared,
         uint32 quorumThresholdPercentage,
         bytes calldata quorumNumbers
     ) external;
@@ -63,9 +69,16 @@ interface IIncredibleSquaringTaskManager {
         Task calldata task,
         TaskResponse calldata taskResponse,
         TaskResponseMetadata calldata taskResponseMetadata,
+        uint256 referenceEthUsdPrice,
         BN254.G1Point[] memory pubkeysOfNonSigningOperators
     ) external;
 
     /// @notice Returns the TASK_RESPONSE_WINDOW_BLOCK
     function getTaskResponseWindowBlock() external view returns (uint32);
+
+    /// @notice Returns true if submittedPrice is within tolerance of referencePrice.
+    function isPriceWithinTolerance(
+        uint256 submittedPrice,
+        uint256 referencePrice
+    ) external view returns (bool);
 }

@@ -34,6 +34,10 @@ contract IncredibleSquaringTaskManager is
     uint32 public immutable TASK_RESPONSE_WINDOW_BLOCK;
     uint32 public constant TASK_CHALLENGE_WINDOW_BLOCK = 100;
     uint256 internal constant _THRESHOLD_DENOMINATOR = 100;
+    uint256 public constant BPS_DENOMINATOR = 10_000;
+    uint256 public constant DEFAULT_PRICE_DEVIATION_TOLERANCE_BPS = 100; // 1%
+    bytes32 public constant ETH_USD_PRICE_PAIR_HASH = keccak256("ETH/USD");
+    uint8 public constant ETH_USD_PRICE_DECIMALS = 8;
     uint256 public constant WADS_TO_SLASH = 100_000_000_000_000_000; // 10%
 
     /* STORAGE */
@@ -56,6 +60,12 @@ contract IncredibleSquaringTaskManager is
     address public instantSlasher;
     address public allocationManager;
     address public serviceManager;
+    uint256 public priceDeviationToleranceBps;
+
+    event PriceDeviationToleranceBpsUpdated(
+        uint256 previousToleranceBps,
+        uint256 newToleranceBps
+    );
 
     /* MODIFIERS */
     modifier onlyAggregator() {
@@ -92,18 +102,20 @@ contract IncredibleSquaringTaskManager is
         allocationManager = _allocationManager;
         instantSlasher = _slasher;
         serviceManager = _serviceManager;
+        priceDeviationToleranceBps = DEFAULT_PRICE_DEVIATION_TOLERANCE_BPS;
     }
 
     /* FUNCTIONS */
-    // NOTE: this function creates new task, assigns it a taskId
+    // NOTE: Oracle AVS change from the original square template.
+    // This creates a fixed ETH/USD price request task instead of storing a number to square.
     function createNewTask(
-        uint256 numberToBeSquared,
         uint32 quorumThresholdPercentage,
         bytes calldata quorumNumbers
     ) external onlyTaskGenerator {
         // create a new task struct
         Task memory newTask;
-        newTask.numberToBeSquared = numberToBeSquared;
+        newTask.pricePair = ETH_USD_PRICE_PAIR_HASH;
+        newTask.priceDecimals = ETH_USD_PRICE_DECIMALS;
         newTask.taskCreatedBlock = uint32(block.number);
         newTask.quorumThresholdPercentage = quorumThresholdPercentage;
         newTask.quorumNumbers = quorumNumbers;
@@ -138,9 +150,11 @@ contract IncredibleSquaringTaskManager is
             uint32(block.number) <= taskCreatedBlock + TASK_RESPONSE_WINDOW_BLOCK,
             "Aggregator has responded to the task too late"
         );
+        require(taskResponse.ethUsdPrice > 0, "ETH/USD price must be greater than zero");
 
         /* CHECKING SIGNATURES & WHETHER THRESHOLD IS MET OR NOT */
         // calculate message which operators signed
+        // Oracle AVS change: operators sign the ETH/USD price response, not a squared number.
         bytes32 message = keccak256(abi.encode(taskResponse));
 
         // check the BLS signature
@@ -176,10 +190,10 @@ contract IncredibleSquaringTaskManager is
         Task calldata task,
         TaskResponse calldata taskResponse,
         TaskResponseMetadata calldata taskResponseMetadata,
+        uint256 referenceEthUsdPrice,
         BN254.G1Point[] memory pubkeysOfNonSigningOperators
     ) external {
         uint32 referenceTaskIndex = taskResponse.referenceTaskIndex;
-        uint256 numberToBeSquared = task.numberToBeSquared;
         // some logical checks
         require(
             allTaskResponses[referenceTaskIndex] != bytes32(0), "Task hasn't been responded to yet"
@@ -200,11 +214,11 @@ contract IncredibleSquaringTaskManager is
             "The challenge period for this task has already expired."
         );
 
-        // // logic for checking whether challenge is valid or not
-        uint256 actualSquaredOutput = numberToBeSquared * numberToBeSquared;
-        bool isResponseCorrect = (actualSquaredOutput == taskResponse.numberSquared);
-        // // if response was correct, no slashing happens so we return
-        if (isResponseCorrect == true) {
+        // Oracle AVS change: replace numberToBeSquared * numberToBeSquared verification
+        // with a deviation check against a challenger-supplied ETH/USD reference price.
+        // The reference is expected to be the aggregated median/reference price from
+        // offchain oracle/challenger logic and must use 8 decimals.
+        if (isPriceWithinTolerance(taskResponse.ethUsdPrice, referenceEthUsdPrice)) {
             emit TaskChallengedUnsuccessfully(referenceTaskIndex, msg.sender);
             return;
         }
@@ -288,5 +302,24 @@ contract IncredibleSquaringTaskManager is
 
     function getTaskResponseWindowBlock() external view returns (uint32) {
         return TASK_RESPONSE_WINDOW_BLOCK;
+    }
+
+    function setPriceDeviationToleranceBps(uint256 newToleranceBps) external onlyOwner {
+        require(newToleranceBps <= BPS_DENOMINATOR, "Tolerance cannot exceed 100%");
+        emit PriceDeviationToleranceBpsUpdated(priceDeviationToleranceBps, newToleranceBps);
+        priceDeviationToleranceBps = newToleranceBps;
+    }
+
+    function isPriceWithinTolerance(
+        uint256 submittedPrice,
+        uint256 referencePrice
+    ) public view returns (bool) {
+        require(submittedPrice > 0, "Submitted price must be greater than zero");
+        require(referencePrice > 0, "Reference price must be greater than zero");
+
+        uint256 deviation =
+            submittedPrice > referencePrice ? submittedPrice - referencePrice : referencePrice - submittedPrice;
+
+        return deviation * BPS_DENOMINATOR <= referencePrice * priceDeviationToleranceBps;
     }
 }

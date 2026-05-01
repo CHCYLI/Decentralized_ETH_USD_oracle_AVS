@@ -15,6 +15,9 @@ import {ISlashingRegistryCoordinator} from
 
 /**
  * @title Primary entrypoint for procuring services from IncredibleSquaring.
+ * @notice M1 oracle AVS change: ServiceManager remains intentionally close to the
+ * EigenLayer template. Price-task semantics live in IncredibleSquaringTaskManager,
+ * while this contract keeps the AVS registration/rewards middleware wiring.
  * @author Layr Labs, Inc.
  */
 contract IncredibleSquaringServiceManager is ServiceManagerBase {
@@ -26,7 +29,7 @@ contract IncredibleSquaringServiceManager is ServiceManagerBase {
     modifier onlyIncredibleSquaringTaskManager() {
         require(
             msg.sender == address(incredibleSquaringTaskManager),
-            "onlyIncredibleSquaringTaskManager: not from credible squaring task manager"
+            "onlyIncredibleSquaringTaskManager: not from oracle task manager"
         );
         _;
     }

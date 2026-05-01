@@ -55,7 +55,12 @@ contract IncredibleSquaringTaskManagerTest is BLSMockAVSDeployer {
     function testCreateNewTask() public {
         bytes memory quorumNumbers = new bytes(0);
         cheats.prank(generator, generator);
-        tm.createNewTask(2, 100, quorumNumbers);
+        tm.createNewTask(100, quorumNumbers);
         assertEq(tm.latestTaskNum(), 1);
+    }
+
+    function testPriceTolerance() public {
+        assertTrue(tm.isPriceWithinTolerance(3000e8, 3030e8));
+        assertFalse(tm.isPriceWithinTolerance(3000e8, 3031e8));
     }
 }
